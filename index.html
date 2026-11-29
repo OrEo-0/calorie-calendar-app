@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>热量日历</title>
+<style>
+:root{
+  box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px);
+  --bg:#f6f7f5;--card:#fff;--text:#1d2420;--muted:#6b756f;--line:#e2e6e3;
+  --g:#1f8a4c;--gbg:#d9f1e2;--r:#c93a3a;--rbg:#f9dcdc;--accent:#1f8a4c;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){--bg:#141816;--card:#1e2421;--text:#e8ede9;--muted:#8d9a92;--line:#2c3430;--g:#5fd08a;--gbg:#1c3a2a;--r:#ff7b7b;--rbg:#41211f;--accent:#5fd08a}
+}
+:root[data-theme="dark"]{--bg:#141816;--card:#1e2421;--text:#e8ede9;--muted:#8d9a92;--line:#2c3430;--g:#5fd08a;--gbg:#1c3a2a;--r:#ff7b7b;--rbg:#41211f;--accent:#5fd08a}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Noto Sans SC","Microsoft YaHei",sans-serif;padding:16px;max-width:480px;margin:0 auto}
+h1{font-size:18px;margin:4px 0 12px}
+.nav{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.nav button{background:var(--card);border:1px solid var(--line);color:var(--text);border-radius:10px;width:40px;height:40px;font-size:18px}
+.nav b{font-size:17px}
+.stats{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;margin-bottom:12px}
+.stat{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 6px;text-align:center}
+.stat small{display:block;color:var(--muted);font-size:12px}
+.stat strong{font-size:19px;display:block;margin-top:4px}
+.cal{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:8px}
+.grid{display:grid;grid-template-columns:repeat(7,1fr);gap:4px}
+.wd{text-align:center;color:var(--muted);font-size:12px;padding:4px 0}
+.day{aspect-ratio:1/1.1;border-radius:8px;border:2px solid transparent;display:flex;flex-direction:column;align-items:center;justify-content:center;font-size:13px;background:transparent;color:var(--text);padding:0}
+.day span{font-size:10px;margin-top:2px}
+.day.g{background:var(--gbg);color:var(--g)}
+.day.r{background:var(--rbg);color:var(--r)}
+.day.n{background:var(--line)}
+.day.sel{border-color:var(--accent)}
+.day.today b{text-decoration:underline}
+.edit{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;margin-top:12px}
+.edit h2{font-size:15px;margin:0 0 10px}
+.row{display:flex;gap:10px}
+label{flex:1;font-size:13px;color:var(--muted)}
+input{width:100%;margin-top:4px;padding:10px;font-size:17px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+.res{margin:10px 0;font-size:14px;min-height:20px}
+.btns{display:flex;gap:10px}
+.btns button{flex:1;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--text);font-size:15px}
+.btns .p{background:var(--accent);color:#fff;border-color:var(--accent)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]) .btns .p{color:#0b1a11}}
+.note{color:var(--muted);font-size:12px;margin-top:10px;text-align:center}
+</style>
+</head>
+<body>
+<h1>🔥 热量日历</h1>
+<div class="nav"><button id="prev" aria-label="上个月">‹</button><b id="title"></b><button id="next" aria-label="下个月">›</button></div>
+<div class="stats">
+  <div class="stat"><small>少吃（赤字）</small><strong id="sDef" style="color:var(--g)">0</strong></div>
+  <div class="stat"><small>吃多（盈余）</small><strong id="sSur" style="color:var(--r)">0</strong></div>
+  <div class="stat"><small>本月净值</small><strong id="sNet">0</strong></div>
+</div>
+<div class="cal"><div class="grid" id="grid"></div></div>
+<div class="edit">
+  <h2 id="selTitle"></h2>
+  <div class="row">
+    <label>摄入（千卡）<input id="eat" type="number" inputmode="numeric" min="0" placeholder="吃了多少"></label>
+    <label>消耗（千卡）<input id="burn" type="number" inputmode="numeric" min="0" placeholder="动了多少"></label>
+  </div>
+  <div class="res" id="res"></div>
+  <div class="btns"><button class="p" id="save">保存</button><button id="clear">清除这天</button></div>
+</div>
+<div class="note">绿色 = 吃得比消耗少　红色 = 吃得比消耗多<br>数据保存在当前浏览器中</div>
+<script>
+var KEY="calorieCalendarData";
+var data={};
+try{data=JSON.parse(localStorage.getItem(KEY)||"{}")||{};}catch(e){data={};}
+function persist(){try{localStorage.setItem(KEY,JSON.stringify(data));}catch(e){}}
+function pad(n){return n<10?"0"+n:""+n}
+function ds(y,m,d){return y+"-"+pad(m+1)+"-"+pad(d)}
+var now=new Date(),cy=now.getFullYear(),cm=now.getMonth();
+var todayS=ds(now.getFullYear(),now.getMonth(),now.getDate());
+var sel=todayS;
+var $=function(i){return document.getElementById(i)};
+function net(r){return r.e-r.b}
+function render(){
+  $("title").textContent=cy+" 年 "+(cm+1)+" 月";
+  var g=$("grid");g.innerHTML="";
+  "日一二三四五六".split("").forEach(function(w){var c=document.createElement("div");c.className="wd";c.textContent=w;g.appendChild(c)});
+  var first=new Date(cy,cm,1).getDay(),days=new Date(cy,cm+1,0).getDate();
+  for(var i=0;i<first;i++)g.appendChild(document.createElement("div"));
+  var def=0,sur=0;
+  for(var d=1;d<=days;d++){
+    var k=ds(cy,cm,d),r=data[k],b=document.createElement("button");
+    b.className="day";
+    var html="<b>"+d+"</b>";
+    if(r){var n=net(r);
+      if(n<0){b.className+=" g";def+=-n}else if(n>0){b.className+=" r";sur+=n}else b.className+=" n";
+      html+="<span>"+(n>0?"+":"")+n+"</span>";}
+    if(k===sel)b.className+=" sel";
+    if(k===todayS)b.className+=" today";
+    b.innerHTML=html;
+    (function(k){b.onclick=function(){sel=k;render()}})(k);
+    g.appendChild(b);
+  }
+  $("sDef").textContent=def;$("sSur").textContent=sur;
+  var nt=sur-def;$("sNet").textContent=(nt>0?"+":"")+nt;
+  $("sNet").style.color=nt>0?"var(--r)":nt<0?"var(--g)":"var(--text)";
+  var p=sel.split("-");$("selTitle").textContent=p[0]+" 年 "+Number(p[1])+" 月 "+Number(p[2])+" 日";
+  var r2=data[sel];$("eat").value=r2?r2.e:"";$("burn").value=r2?r2.b:"";
+  showRes();
+}
+function showRes(){
+  var e=parseFloat($("eat").value),b=parseFloat($("burn").value),el=$("res");
+  if(isNaN(e)||isNaN(b)){el.textContent="";return}
+  var n=e-b;
+  if(n<0){el.textContent="少吃了 "+(-n)+" 千卡 ✅";el.style.color="var(--g)"}
+  else if(n>0){el.textContent="多吃了 "+n+" 千卡";el.style.color="var(--r)"}
+  else{el.textContent="刚好持平";el.style.color="var(--muted)"}
+}
+$("eat").oninput=showRes;$("burn").oninput=showRes;
+$("save").onclick=function(){
+  var e=parseFloat($("eat").value),b=parseFloat($("burn").value);
+  if(isNaN(e)||isNaN(b)){$("res").textContent="请把摄入和消耗都填上";$("res").style.color="var(--r)";return}
+  data[sel]={e:Math.round(e),b:Math.round(b)};persist();render();
+};
+$("clear").onclick=function(){delete data[sel];persist();render()};
+$("prev").onclick=function(){cm--;if(cm<0){cm=11;cy--}render()};
+$("next").onclick=function(){cm++;if(cm>11){cm=0;cy++}render()};
+render();
+</script>
+</body>
+</html>
